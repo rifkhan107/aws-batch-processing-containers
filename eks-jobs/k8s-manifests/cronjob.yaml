@@ -1,0 +1,195 @@
+---
+# Daily Report Generation CronJob
+# Runs every day at 2 AM UTC
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: daily-report-job
+  namespace: default
+  labels:
+    app: batch-processor
+    schedule-type: daily
+spec:
+  # Cron schedule: "minute hour day month weekday"
+  # Examples:
+  # "0 2 * * *"      - Every day at 2 AM
+  # "0 */6 * * *"    - Every 6 hours
+  # "0 0 * * 0"      - Every Sunday at midnight
+  # "*/15 * * * *"   - Every 15 minutes
+  schedule: "0 2 * * *"
+
+  # Timezone support (requires K8s 1.25+)
+  timeZone: "UTC"
+
+  # Job history limits
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+
+  # Concurrency policy
+  # Allow: Allow concurrent jobs
+  # Forbid: Don't allow, skip if previous job still running
+  # Replace: Cancel old job and start new one
+  concurrencyPolicy: Forbid
+
+  # If job misses scheduled time, don't start if past this deadline
+  startingDeadlineSeconds: 300
+
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 86400  # Keep for 1 day
+
+      template:
+        metadata:
+          labels:
+            app: batch-processor
+            job-type: scheduled-report
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: batch-processor-sa
+
+          containers:
+            - name: processor
+              image: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/eks-batch-processor:latest
+
+              env:
+                - name: JOB_TYPE
+                  value: "report-generation"
+                - name: JOB_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.name
+                - name: S3_BUCKET
+                  valueFrom:
+                    configMapKeyRef:
+                      name: batch-config
+                      key: s3_bucket
+                - name: INPUT_DATA
+                  value: '{"report_type": "daily"}'
+
+              resources:
+                requests:
+                  cpu: "500m"
+                  memory: "1Gi"
+                limits:
+                  cpu: "1000m"
+                  memory: "2Gi"
+
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+
+---
+# Hourly Cleanup CronJob
+# Runs every hour
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: hourly-cleanup-job
+  namespace: default
+spec:
+  schedule: "0 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: batch-processor-sa
+
+          containers:
+            - name: processor
+              image: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/eks-batch-processor:latest
+
+              env:
+                - name: JOB_TYPE
+                  value: "cleanup"
+                - name: JOB_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.name
+                - name: S3_BUCKET
+                  valueFrom:
+                    configMapKeyRef:
+                      name: batch-config
+                      key: s3_bucket
+                - name: INPUT_DATA
+                  value: '{"days_old": 7}'
+
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "200m"
+                  memory: "512Mi"
+
+---
+# Weekly ML Training Job
+# Runs every Monday at 3 AM UTC
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: weekly-ml-training
+  namespace: default
+spec:
+  schedule: "0 3 * * 1"  # Monday at 3 AM
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 4
+  failedJobsHistoryLimit: 2
+
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 604800  # Keep for 1 week
+
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: batch-processor-sa
+
+          # Use node selector for GPU nodes if needed
+          # nodeSelector:
+          #   node.kubernetes.io/instance-type: p3.2xlarge
+
+          containers:
+            - name: processor
+              image: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/eks-batch-processor:latest
+
+              env:
+                - name: JOB_TYPE
+                  value: "ml-training"
+                - name: JOB_ID
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.name
+                - name: S3_BUCKET
+                  valueFrom:
+                    configMapKeyRef:
+                      name: batch-config
+                      key: s3_bucket
+                - name: INPUT_DATA
+                  value: '{"model_name": "weekly-model", "epochs": 20}'
+
+              resources:
+                requests:
+                  cpu: "2000m"
+                  memory: "4Gi"
+                limits:
+                  cpu: "4000m"
+                  memory: "8Gi"
+                  # nvidia.com/gpu: 1  # Request GPU if available
+
+---
+# ConfigMap for batch job configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: batch-config
+  namespace: default
+data:
+  s3_bucket: "my-batch-results"
+  log_level: "INFO"

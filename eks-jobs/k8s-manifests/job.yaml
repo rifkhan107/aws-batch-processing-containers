@@ -1,0 +1,127 @@
+---
+# One-time Kubernetes Job
+# Run with: kubectl apply -f job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: batch-processing-job
+  namespace: default
+  labels:
+    app: batch-processor
+    job-type: one-time
+spec:
+  # Number of times to run the job
+  completions: 1
+
+  # Number of pods to run in parallel
+  parallelism: 1
+
+  # Number of retries before considering job failed
+  backoffLimit: 3
+
+  # Automatically clean up finished jobs after 1 hour
+  ttlSecondsAfterFinished: 3600
+
+  template:
+    metadata:
+      labels:
+        app: batch-processor
+    spec:
+      restartPolicy: Never
+
+      # Service account for AWS IAM permissions (IRSA)
+      serviceAccountName: batch-processor-sa
+
+      containers:
+        - name: processor
+          image: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/eks-batch-processor:latest
+          imagePullPolicy: Always
+
+          env:
+            - name: JOB_TYPE
+              value: "data-processing"
+            - name: JOB_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: S3_BUCKET
+              value: "my-batch-results"
+            - name: INPUT_DATA
+              value: '{"num_records": 5000}'
+
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "500m"
+              memory: "1Gi"
+
+          # Security context
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+
+---
+# Parallel Job Example
+# Processes multiple batches in parallel
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: parallel-batch-job
+  namespace: default
+spec:
+  completions: 10      # Total number of successful completions
+  parallelism: 3       # Run 3 pods at a time
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 3600
+
+  template:
+    metadata:
+      labels:
+        app: batch-processor
+        job-type: parallel
+    spec:
+      restartPolicy: Never
+      serviceAccountName: batch-processor-sa
+
+      containers:
+        - name: processor
+          image: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/eks-batch-processor:latest
+
+          env:
+            - name: JOB_TYPE
+              value: "data-processing"
+            - name: JOB_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: S3_BUCKET
+              value: "my-batch-results"
+            - name: INPUT_DATA
+              value: '{"num_records": 1000}'
+            # Use pod index for batch partitioning
+            - name: BATCH_INDEX
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.annotations['batch.kubernetes.io/job-completion-index']
+
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "2Gi"
+
+---
+# Service Account for IRSA (IAM Roles for Service Accounts)
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: batch-processor-sa
+  namespace: default
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::<ACCOUNT_ID>:role/eks-batch-processor-role

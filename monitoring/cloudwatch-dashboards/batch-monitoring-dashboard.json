@@ -1,0 +1,139 @@
+{
+  "widgets": [
+    {
+      "type": "metric",
+      "properties": {
+        "metrics": [
+          [ "AWS/SQS", "ApproximateNumberOfMessagesVisible", { "stat": "Average", "label": "Messages in Queue" } ],
+          [ ".", "ApproximateNumberOfMessagesNotVisible", { "stat": "Average", "label": "Messages In Flight" } ],
+          [ ".", "ApproximateNumberOfMessagesDelayed", { "stat": "Average", "label": "Messages Delayed" } ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "us-east-1",
+        "title": "SQS Queue Depth",
+        "period": 300,
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "metrics": [
+          [ "AWS/SQS", "NumberOfMessagesSent", { "stat": "Sum", "label": "Messages Sent" } ],
+          [ ".", "NumberOfMessagesDeleted", { "stat": "Sum", "label": "Messages Processed" } ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "us-east-1",
+        "title": "Message Throughput",
+        "period": 300,
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "metrics": [
+          [ "ECS/ContainerInsights", "RunningTaskCount", { "stat": "Average", "label": "Running Tasks" } ],
+          [ ".", "DesiredTaskCount", { "stat": "Average", "label": "Desired Tasks" } ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "us-east-1",
+        "title": "ECS Task Count",
+        "period": 60,
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "metrics": [
+          [ "ECS/ContainerInsights", "CpuUtilized", { "stat": "Average" } ],
+          [ ".", "MemoryUtilized", { "stat": "Average" } ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "us-east-1",
+        "title": "ECS Resource Utilization",
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "metrics": [
+          [ "AWS/SQS", "ApproximateAgeOfOldestMessage", { "stat": "Maximum", "label": "Oldest Message Age" } ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "us-east-1",
+        "title": "Queue Latency",
+        "period": 300,
+        "yAxis": {
+          "left": {
+            "min": 0
+          }
+        },
+        "annotations": {
+          "horizontal": [
+            {
+              "label": "Alert Threshold",
+              "value": 1800
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "log",
+      "properties": {
+        "query": "SOURCE '/ecs/ecs-sqs-batch-sqs-processor'\n| fields @timestamp, @message\n| filter @message like /ERROR/\n| sort @timestamp desc\n| limit 20",
+        "region": "us-east-1",
+        "stacked": false,
+        "title": "Recent Errors",
+        "view": "table"
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "metrics": [
+          [ "AWS/SQS", "ApproximateNumberOfMessagesVisible", { "id": "m1", "visible": false } ],
+          [ { "expression": "IF(m1 > 0, 1, 0)", "label": "Queue Has Messages", "id": "e1" } ]
+        ],
+        "view": "singleValue",
+        "region": "us-east-1",
+        "title": "Queue Status",
+        "period": 300
+      }
+    },
+    {
+      "type": "metric",
+      "properties": {
+        "metrics": [
+          [ "AWS/SQS", "NumberOfMessagesReceived", { "stat": "Sum" } ],
+          [ ".", "NumberOfEmptyReceives", { "stat": "Sum" } ]
+        ],
+        "view": "timeSeries",
+        "stacked": true,
+        "region": "us-east-1",
+        "title": "SQS Poll Efficiency",
+        "period": 300
+      }
+    }
+  ]
+}
